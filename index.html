@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ImportDoc Masker — 수입통관 PDF 마스킹</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700&display=swap');
+  * { font-family: 'Noto Sans KR', sans-serif; }
+
+  .drop-zone {
+    transition: all 0.3s ease;
+    border: 2px dashed #94a3b8;
+  }
+  .drop-zone.drag-over {
+    border-color: #3b82f6;
+    background-color: #eff6ff;
+  }
+  .drop-zone.has-file {
+    border-color: #22c55e;
+    background-color: #f0fdf4;
+  }
+
+  .badge-personal { background: #fef3c7; color: #92400e; }
+  .badge-secret { background: #fce7f3; color: #9d174d; }
+  .badge-internal { background: #e0e7ff; color: #3730a3; }
+
+  .tag-필증 { background: #dbeafe; color: #1e40af; }
+  .tag-확인증 { background: #dcfce7; color: #166534; }
+  .tag-unknown { background: #f3f4f6; color: #6b7280; }
+
+  .preview-container {
+    position: relative;
+    overflow: hidden;
+    border-radius: 8px;
+  }
+  .preview-slider {
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 3px;
+    background: #3b82f6;
+    cursor: ew-resize;
+    z-index: 10;
+  }
+  .preview-slider::before {
+    content: '◀ ▶';
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%) translateX(-50%);
+    background: #3b82f6;
+    color: white;
+    font-size: 10px;
+    padding: 6px 4px;
+    border-radius: 12px;
+    white-space: nowrap;
+    letter-spacing: 2px;
+  }
+  .preview-after {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    overflow: hidden;
+  }
+
+  .spinner {
+    border: 3px solid #e2e8f0;
+    border-top: 3px solid #3b82f6;
+    border-radius: 50%;
+    width: 28px; height: 28px;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .field-row:hover { background: #f8fafc; }
+
+  .step-badge {
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    background: #3b82f6;
+    color: white;
+    font-weight: 700;
+    font-size: 13px;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .section-card {
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  }
+
+  #preview-section { display: none; }
+  #result-section { display: none; }
+</style>
+</head>
+<body class="bg-slate-50 min-h-screen">
+
+<!-- 헤더 -->
+<header class="bg-white border-b border-slate-200 sticky top-0 z-50">
+  <div class="max-w-5xl mx-auto px-6 py-4 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 bg-blue-600 rounded-lg flex items-center justify-center">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-lg font-700 text-slate-800 leading-tight">ImportDoc Masker</h1>
+        <p class="text-xs text-slate-500">수입통관 PDF 개인정보 마스킹</p>
+      </div>
+    </div>
+    <div class="flex gap-2 text-xs text-slate-500">
+      <span class="px-2 py-1 bg-blue-50 text-blue-700 rounded-full font-500">수입신고필증</span>
+      <span class="px-2 py-1 bg-green-50 text-green-700 rounded-full font-500">수입신고확인증</span>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-5xl mx-auto px-6 py-8 space-y-6">
+
+  <!-- STEP 1: 파일 업로드 -->
+  <div class="section-card p-6">
+    <div class="flex items-center gap-3 mb-5">
+      <div class="step-badge">1</div>
+      <div>
+        <h2 class="font-600 text-slate-800">PDF 업로드</h2>
+        <p class="text-sm text-slate-500">수입신고필증 또는 수입신고확인증 PDF를 업로드하세요</p>
+      </div>
+    </div>
+
+    <div id="drop-zone"
+      class="drop-zone rounded-xl p-10 text-center cursor-pointer"
+      onclick="document.getElementById('file-input').click()"
+      ondragover="handleDragOver(event)"
+      ondragleave="handleDragLeave(event)"
+      ondrop="handleDrop(event)">
+      <div id="upload-idle">
+        <svg class="w-12 h-12 mx-auto text-slate-300 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+            d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+        </svg>
+        <p class="text-slate-600 font-500">클릭하거나 파일을 드래그해서 업로드</p>
+        <p class="text-sm text-slate-400 mt-1">PDF 파일만 지원 · 최대 50MB</p>
+      </div>
+      <div id="upload-loaded" class="hidden">
+        <svg class="w-10 h-10 mx-auto text-green-500 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+        <p id="file-name" class="font-600 text-slate-700"></p>
+        <p id="file-size" class="text-sm text-slate-400 mt-1"></p>
+        <button onclick="resetFile(event)" class="mt-3 text-xs text-red-500 hover:text-red-700 underline">다른 파일 선택</button>
+      </div>
+    </div>
+    <input type="file" id="file-input" accept=".pdf" class="hidden" onchange="handleFileSelect(event)" />
+  </div>
+
+  <!-- STEP 2: 문서 분석 결과 -->
+  <div id="analyze-section" class="section-card p-6 hidden">
+    <div class="flex items-center gap-3 mb-5">
+      <div class="step-badge">2</div>
+      <div>
+        <h2 class="font-600 text-slate-800">문서 분석 결과</h2>
+        <p class="text-sm text-slate-500">감지된 문서 유형과 마스킹 항목을 확인하세요</p>
+      </div>
+    </div>
+
+    <div id="analyzing-spinner" class="flex items-center gap-3 py-4">
+      <div class="spinner"></div>
+      <span class="text-slate-500 text-sm">문서를 분석하는 중...</span>
+    </div>
+
+    <div id="analyze-result" class="hidden">
+      <!-- 문서 유형 배지 -->
+      <div class="flex items-center gap-3 mb-6 p-4 bg-slate-50 rounded-lg">
+        <svg class="w-8 h-8 text-blue-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+        </svg>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-600 text-slate-800" id="detected-doc-type">-</span>
+            <span id="doc-type-badge" class="text-xs px-2 py-0.5 rounded-full font-500"></span>
+          </div>
+          <p class="text-sm text-slate-500 mt-0.5">
+            <span id="num-pages">-</span>페이지 · 
+            <span id="num-fields">-</span>개 기본 마스킹 항목 감지됨
+          </p>
+        </div>
+      </div>
+
+      <!-- 마스킹 항목 체크박스 -->
+      <div class="mb-4 flex items-center justify-between">
+        <h3 class="font-600 text-slate-700 text-sm">마스킹 항목 선택</h3>
+        <div class="flex gap-3 text-xs">
+          <button onclick="selectAll(true)" class="text-blue-600 hover:underline">전체 선택</button>
+          <span class="text-slate-300">|</span>
+          <button onclick="selectAll(false)" class="text-slate-500 hover:underline">전체 해제</button>
+        </div>
+      </div>
+
+      <div id="fields-list" class="space-y-1 mb-6"></div>
+
+      <!-- 추가 마스킹 입력 -->
+      <div class="border-t border-slate-100 pt-5">
+        <h3 class="font-600 text-slate-700 text-sm mb-2">추가 마스킹 텍스트 <span class="text-slate-400 font-400">(선택)</span></h3>
+        <p class="text-xs text-slate-400 mb-3">특정 텍스트를 직접 입력하면 해당 텍스트도 마스킹됩니다</p>
+        <textarea id="extra-text" rows="2"
+          class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-700 placeholder-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-300 resize-none"
+          placeholder="예: 김철수, 123-45-67890 (줄바꿈으로 구분)"></textarea>
+      </div>
+
+      <!-- 실행 버튼 -->
+      <div class="flex gap-3 mt-6">
+        <button onclick="generatePreview()"
+          class="flex items-center gap-2 px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-sm font-500 transition-colors">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+          </svg>
+          미리보기
+        </button>
+        <button onclick="applyMask()"
+          class="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-600 transition-colors shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+          </svg>
+          마스킹 적용 및 다운로드
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STEP 3: 미리보기 -->
+  <div id="preview-section" class="section-card p-6">
+    <div class="flex items-center gap-3 mb-5">
+      <div class="step-badge">3</div>
+      <div>
+        <h2 class="font-600 text-slate-800">마스킹 미리보기</h2>
+        <p class="text-sm text-slate-500">슬라이더를 좌우로 움직여 전/후를 비교하세요</p>
+      </div>
+    </div>
+    <div id="preview-loading" class="flex items-center gap-3 py-4">
+      <div class="spinner"></div>
+      <span class="text-slate-500 text-sm">미리보기 생성 중...</span>
+    </div>
+    <div id="preview-content" class="hidden">
+      <div class="preview-container bg-gray-100" id="compare-container" style="height: 600px;">
+        <!-- 원본 이미지 (아래) -->
+        <img id="before-img" class="w-full h-full object-contain" alt="원본" />
+        <!-- 마스킹 이미지 (위에 clip) -->
+        <div class="preview-after" id="after-panel" style="clip-path: inset(0 50% 0 0)">
+          <img id="after-img" class="w-full h-full object-contain" alt="마스킹 후" />
+        </div>
+        <!-- 슬라이더 -->
+        <div class="preview-slider" id="slider" style="left: 50%"></div>
+      </div>
+      <div class="flex justify-between text-xs text-slate-400 mt-2 px-1">
+        <span>← 원본</span>
+        <span>마스킹 후 →</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- STEP 4: 완료 -->
+  <div id="result-section" class="section-card p-6">
+    <div class="flex items-center gap-3 mb-5">
+      <div class="w-9 h-9 bg-green-500 rounded-lg flex items-center justify-center flex-shrink-0">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>
+        </svg>
+      </div>
+      <div>
+        <h2 class="font-600 text-slate-800">마스킹 완료!</h2>
+        <p class="text-sm text-slate-500" id="result-msg">마스킹이 성공적으로 적용되었습니다.</p>
+      </div>
+    </div>
+    <div id="processing-spinner" class="flex items-center gap-3 py-2 hidden">
+      <div class="spinner"></div>
+      <span class="text-slate-500 text-sm">마스킹 처리 중...</span>
+    </div>
+    <div id="result-content" class="hidden">
+      <div class="bg-green-50 border border-green-200 rounded-lg p-4 flex items-center gap-4">
+        <svg class="w-8 h-8 text-green-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+        </svg>
+        <div class="flex-1">
+          <p id="download-filename" class="font-600 text-slate-700 text-sm"></p>
+          <p class="text-xs text-slate-400 mt-0.5">마스킹 처리 완료 · PDF 다운로드 준비됨</p>
+        </div>
+        <a id="download-link" href="#"
+          class="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-600 transition-colors">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+          </svg>
+          다운로드
+        </a>
+      </div>
+      <button onclick="resetAll()"
+        class="mt-4 w-full py-2.5 border border-slate-200 text-slate-600 rounded-lg text-sm hover:bg-slate-50 transition-colors">
+        다른 파일 처리하기
+      </button>
+    </div>
+  </div>
+
+</main>
+
+<footer class="text-center py-8 text-xs text-slate-400">
+  ImportDoc Masker · 수입통관 PDF 개인정보 마스킹 도구
+</footer>
+
+<script>
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// 상태 관리
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+let currentFile = null;
+let currentDocType = null;
+let originalImageUrl = null;
+let maskedBlob = null;
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// 파일 업로드 처리
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function handleDragOver(e) {
+  e.preventDefault();
+  document.getElementById('drop-zone').classList.add('drag-over');
+}
+function handleDragLeave(e) {
+  document.getElementById('drop-zone').classList.remove('drag-over');
+}
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('drop-zone').classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) loadFile(file);
+}
+function handleFileSelect(e) {
+  const file = e.target.files[0];
+  if (file) loadFile(file);
+}
+function loadFile(file) {
+  if (!file.name.toLowerCase().endsWith('.pdf')) {
+    alert('PDF 파일만 업로드 가능합니다.');
+    return;
+  }
+  currentFile = file;
+
+  // UI 업데이트
+  const zone = document.getElementById('drop-zone');
+  zone.classList.add('has-file');
+  document.getElementById('upload-idle').classList.add('hidden');
+  document.getElementById('upload-loaded').classList.remove('hidden');
+  document.getElementById('file-name').textContent = file.name;
+  document.getElementById('file-size').textContent = formatSize(file.size);
+
+  // 분석 시작
+  analyzeFile(file);
+}
+function resetFile(e) {
+  e.stopPropagation();
+  currentFile = null;
+  const zone = document.getElementById('drop-zone');
+  zone.classList.remove('has-file', 'drag-over');
+  document.getElementById('upload-idle').classList.remove('hidden');
+  document.getElementById('upload-loaded').classList.add('hidden');
+  document.getElementById('analyze-section').classList.add('hidden');
+  document.getElementById('preview-section').style.display = 'none';
+  document.getElementById('result-section').style.display = 'none';
+  document.getElementById('file-input').value = '';
+}
+function resetAll() {
+  resetFile({ stopPropagation: () => {} });
+}
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// 문서 분석
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+async function analyzeFile(file) {
+  const section = document.getElementById('analyze-section');
+  section.classList.remove('hidden');
+  document.getElementById('analyzing-spinner').classList.remove('hidden');
+  document.getElementById('analyze-result').classList.add('hidden');
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  try {
+    const res = await fetch('/api/analyze', { method: 'POST', body: formData });
+    const data = await res.json();
+
+    if (data.error) {
+      alert('분석 오류: ' + data.error);
+      return;
+    }
+
+    currentDocType = data.doc_type;
+    renderAnalysisResult(data);
+  } catch (err) {
+    alert('서버 연결 오류: ' + err.message);
+  } finally {
+    document.getElementById('analyzing-spinner').classList.add('hidden');
+    document.getElementById('analyze-result').classList.remove('hidden');
+  }
+}
+
+function renderAnalysisResult(data) {
+  const typeLabels = {
+    '수입신고필증': { label: '수입신고필증 (갑지)', cls: 'tag-필증' },
+    '수입신고확인증': { label: '수입식품등의 수입신고확인증', cls: 'tag-확인증' },
+    'unknown': { label: '알 수 없는 문서', cls: 'tag-unknown' }
+  };
+  const info = typeLabels[data.doc_type] || typeLabels['unknown'];
+
+  document.getElementById('detected-doc-type').textContent = info.label;
+  const badge = document.getElementById('doc-type-badge');
+  badge.textContent = data.doc_type === 'unknown' ? '미지원' : '자동 감지';
+  badge.className = `text-xs px-2 py-0.5 rounded-full font-500 ${info.cls}`;
+
+  document.getElementById('num-pages').textContent = data.num_pages;
+  document.getElementById('num-fields').textContent = data.fields.length;
+
+  renderFields(data.fields);
+}
+
+function renderFields(fields) {
+  const container = document.getElementById('fields-list');
+  container.innerHTML = '';
+
+  const reasonBadge = {
+    '개인정보': 'badge-personal',
+    '영업기밀': 'badge-secret',
+    '내부관리코드': 'badge-internal',
+    '내부관리번호': 'badge-internal',
+  };
+
+  fields.forEach(field => {
+    const checked = field.default ? 'checked' : '';
+    const badgeCls = reasonBadge[field.reason] || 'badge-internal';
+    const row = document.createElement('label');
+    row.className = 'field-row flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer';
+    row.innerHTML = `
+      <input type="checkbox" value="${field.id}" ${checked}
+        class="w-4 h-4 text-blue-600 border-slate-300 rounded focus:ring-blue-400 cursor-pointer flex-shrink-0" />
+      <span class="flex-1 text-sm text-slate-700 font-500">${field.label}</span>
+      <span class="text-xs px-2 py-0.5 rounded-full ${badgeCls} font-400">${field.reason}</span>
+    `;
+    container.appendChild(row);
+  });
+}
+
+function getEnabledFields() {
+  const checkboxes = document.querySelectorAll('#fields-list input[type=checkbox]:checked');
+  return Array.from(checkboxes).map(cb => cb.value);
+}
+
+function selectAll(state) {
+  document.querySelectorAll('#fields-list input[type=checkbox]').forEach(cb => cb.checked = state);
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// 미리보기
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+async function generatePreview() {
+  if (!currentFile) return;
+
+  const previewSection = document.getElementById('preview-section');
+  previewSection.style.display = 'block';
+  previewSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('preview-loading').classList.remove('hidden');
+  document.getElementById('preview-content').classList.add('hidden');
+
+  // 원본 이미지 (ZIP에서 직접 추출)
+  try {
+    // 원본: 파일 자체를 ZIP으로 읽어서 첫 이미지 추출
+    const ab = await currentFile.arrayBuffer();
+    // JSZip 없으므로 서버에서 원본 JPEG 가져오기 (preview API 활용)
+    const formDataBefore = new FormData();
+    formDataBefore.append('file', currentFile);
+    formDataBefore.append('enabled_fields', JSON.stringify([])); // 마스킹 없음
+    formDataBefore.append('page', '1');
+
+    const formDataAfter = new FormData();
+    formDataAfter.append('file', currentFile);
+    formDataAfter.append('enabled_fields', JSON.stringify(getEnabledFields()));
+    formDataAfter.append('page', '1');
+
+    const [beforeRes, afterRes] = await Promise.all([
+      fetch('/api/preview', { method: 'POST', body: formDataBefore }),
+      fetch('/api/preview', { method: 'POST', body: formDataAfter }),
+    ]);
+
+    const beforeBlob = await beforeRes.blob();
+    const afterBlob = await afterRes.blob();
+
+    const beforeUrl = URL.createObjectURL(beforeBlob);
+    const afterUrl = URL.createObjectURL(afterBlob);
+
+    document.getElementById('before-img').src = beforeUrl;
+    document.getElementById('after-img').src = afterUrl;
+
+    document.getElementById('preview-loading').classList.add('hidden');
+    document.getElementById('preview-content').classList.remove('hidden');
+
+    initSlider();
+  } catch (err) {
+    document.getElementById('preview-loading').classList.add('hidden');
+    alert('미리보기 오류: ' + err.message);
+  }
+}
+
+function initSlider() {
+  const container = document.getElementById('compare-container');
+  const slider = document.getElementById('slider');
+  const afterPanel = document.getElementById('after-panel');
+  let isDragging = false;
+
+  function updateSlider(x) {
+    const rect = container.getBoundingClientRect();
+    let pct = Math.max(0, Math.min(100, ((x - rect.left) / rect.width) * 100));
+    slider.style.left = pct + '%';
+    afterPanel.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+  }
+
+  slider.addEventListener('mousedown', (e) => { isDragging = true; e.preventDefault(); });
+  document.addEventListener('mouseup', () => { isDragging = false; });
+  document.addEventListener('mousemove', (e) => { if (isDragging) updateSlider(e.clientX); });
+
+  slider.addEventListener('touchstart', (e) => { isDragging = true; });
+  document.addEventListener('touchend', () => { isDragging = false; });
+  document.addEventListener('touchmove', (e) => {
+    if (isDragging) updateSlider(e.touches[0].clientX);
+  });
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// 마스킹 적용 및 다운로드
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+async function applyMask() {
+  if (!currentFile) return;
+
+  const resultSection = document.getElementById('result-section');
+  resultSection.style.display = 'block';
+  resultSection.scrollIntoView({ behavior: 'smooth' });
+  document.getElementById('processing-spinner').classList.remove('hidden');
+  document.getElementById('result-content').classList.add('hidden');
+
+  const formData = new FormData();
+  formData.append('file', currentFile);
+  formData.append('enabled_fields', JSON.stringify(getEnabledFields()));
+  formData.append('extra_text', document.getElementById('extra-text').value);
+
+  try {
+    const res = await fetch('/api/mask', { method: 'POST', body: formData });
+    if (!res.ok) {
+      const err = await res.json();
+      alert('오류: ' + (err.error || '알 수 없는 오류'));
+      return;
+    }
+
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+
+    // 파일명 추출
+    const contentDisposition = res.headers.get('content-disposition') || '';
+    let fileName = currentFile.name.replace('.pdf', '') + '_masked.pdf';
+    const match = contentDisposition.match(/filename\*?=(?:UTF-8''|"?)([^";\n]+)/i);
+    if (match) fileName = decodeURIComponent(match[1].replace(/"/g, ''));
+
+    const link = document.getElementById('download-link');
+    link.href = url;
+    link.download = fileName;
+    document.getElementById('download-filename').textContent = fileName;
+
+    document.getElementById('processing-spinner').classList.add('hidden');
+    document.getElementById('result-content').classList.remove('hidden');
+
+    // 자동 다운로드
+    link.click();
+  } catch (err) {
+    document.getElementById('processing-spinner').classList.add('hidden');
+    alert('처리 오류: ' + err.message);
+  }
+}
+</script>
+</body>
+</html>
